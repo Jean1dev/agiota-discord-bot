@@ -85,6 +85,20 @@ export async function findYoutubeVideosWatchLater(): Promise<YoutubeVideoDoc[]> 
   return col.find({ watchLater: true }).toArray()
 }
 
+/** Nomes dos canais mais assistidos (vídeos marcados como assistidos/watchLater), do mais para o menos frequente. */
+export async function findTopWatchedYoutubeChannels(limit = 10): Promise<string[]> {
+  const col = MongoConnection.getCollection<YoutubeVideoDoc>(YOUTUBE_RSS_COLLECTION)
+  const rows = await col
+    .aggregate<{ _id: string }>([
+      { $match: { watchLater: true, channelName: { $nin: [null, ''] } } },
+      { $group: { _id: '$channelName', total: { $sum: 1 } } },
+      { $sort: { total: -1 } },
+      { $limit: limit },
+    ])
+    .toArray()
+  return rows.map(r => r._id)
+}
+
 export async function deleteYoutubeVideosCollection(): Promise<void> {
   const col = MongoConnection.getCollection(YOUTUBE_RSS_COLLECTION)
   await col.deleteMany({})
