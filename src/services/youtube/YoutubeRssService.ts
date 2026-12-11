@@ -104,7 +104,7 @@ async function fetchShortsIdsForChannel(youtube: unknown, channelId: string): Pr
   return ids
 }
 
-async function fetchVideosFromLast24Hours(): Promise<YoutubeVideo[]> {
+async function fetchVideosFromLast24Hours(excludeChannelNames: string[] = []): Promise<YoutubeVideo[]> {
   const start = Date.now()
   const youtube = getYoutubeClient()
   const publishedAfter = new Date(Date.now() - MS_24H).toISOString()
@@ -132,7 +132,9 @@ async function fetchVideosFromLast24Hours(): Promise<YoutubeVideo[]> {
     if (set.size) shortsByChannel.set(cid, set)
   }
 
+  const excluded = new Set(excludeChannelNames)
   const filtered = allVideos
+    .filter(v => !excluded.has(v.channelName))
     .filter(v => !shortsByChannel.get(v.channelId)?.has(v.videoId))
     .sort((a, b) => b.published.getTime() - a.published.getTime())
 
@@ -186,10 +188,10 @@ export async function clearWatchLaterPlaylist(): Promise<number> {
 
 // ── Public API ────────────────────────────────────────────────────────────
 
-export async function runAndNotify(): Promise<YoutubeVideo[]> {
+export async function runAndNotify(excludeChannelNames: string[] = []): Promise<YoutubeVideo[]> {
   if (!isAuthorized()) {
     log.warn('YouTube RSS: não autorizado')
     return []
   }
-  return fetchVideosFromLast24Hours()
+  return fetchVideosFromLast24Hours(excludeChannelNames)
 }
