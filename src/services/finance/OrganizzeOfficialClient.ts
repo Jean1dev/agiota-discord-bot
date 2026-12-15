@@ -71,6 +71,37 @@ async function officialGet<T>(
   return data
 }
 
+export interface NewOfficialTransaction {
+  description: string
+  /** YYYY-MM-DD */
+  date: string
+  /** Positivo para receita, negativo para despesa. */
+  amount_cents: number
+  category_id: number
+  notes?: string
+  paid?: boolean
+  account_id?: number
+}
+
+/**
+ * Cria uma transação na API oficial do Organizze (POST /transactions).
+ */
+export async function createOfficialTransaction(
+  transaction: NewOfficialTransaction,
+): Promise<OfficialTransaction> {
+  const { baseURL, username, password, userAgent } = requireCredentials()
+  try {
+    const { data } = await axios.post<OfficialTransaction>(`${baseURL}/transactions`, transaction, {
+      timeout: TIMEOUT_MS,
+      headers: { ...authHeaders(username, password, userAgent), 'Content-Type': 'application/json' },
+    })
+    return data
+  } catch (err) {
+    log.error({ err, description: transaction.description }, 'Falha ao criar transação na API oficial do Organizze')
+    throw err
+  }
+}
+
 export async function fetchOfficialCategories(): Promise<OfficialCategory[]> {
   try {
     const data = await officialGet<OfficialCategory[]>('/categories')
