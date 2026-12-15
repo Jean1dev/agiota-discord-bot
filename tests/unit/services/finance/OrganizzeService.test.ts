@@ -134,24 +134,38 @@ describe('OrganizzeService', () => {
     )
   })
 
-  it('createIncome grava receita em "Outras receitas" como income', async () => {
+  it('createIncome cria receita em "Outras receitas" na API oficial (nao no Mongo)', async () => {
     mockedAxios.get.mockResolvedValueOnce({
       data: [
         { id: 5, name: 'Outros', kind: 'expenses' },
         { id: 77, name: 'Outras receitas', kind: 'earnings' },
       ],
     })
+    mockedAxios.post.mockResolvedValueOnce({ data: { id: 999 } })
 
-    await createIncome(120.5)
+    const result = await createIncome(120.5)
 
-    expect(memoryColl(ORGANIZZE_TRANSACTIONS_COLLECTION).docs[0]).toEqual(
-      expect.objectContaining({ category_id: 77, amount_cents: 12050, kind: 'income' }),
+    expect(result).toEqual({ id: 999 })
+    expect(mockedAxios.post).toHaveBeenCalledWith(
+      'https://api.organizze.com.br/rest/v2/transactions',
+      expect.objectContaining({
+        category_id: 77,
+        amount_cents: 12050,
+        paid: true,
+        description: 'Adição ao orçamento',
+        date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: expect.stringMatching(/^Basic /) }),
+      }),
     )
+    expect(memoryColl(ORGANIZZE_TRANSACTIONS_COLLECTION).docs).toHaveLength(0)
   })
 
   it('createIncome falha se a categoria nao existir', async () => {
     mockedAxios.get.mockResolvedValueOnce({ data: [{ id: 5, name: 'Salário', kind: 'earnings' }] })
     await expect(createIncome(10)).rejects.toThrow('Outras receitas')
+    expect(mockedAxios.post).not.toHaveBeenCalled()
   })
 
   it('calcula juros RecargaPay do mes atual via API oficial', async () => {

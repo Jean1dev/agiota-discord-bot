@@ -1,5 +1,6 @@
 import { createLogger } from '../../shared/logger/Logger'
 import {
+  createOfficialTransaction,
   fetchOfficialCategories,
   fetchOfficialTransactions,
 } from './OrganizzeOfficialClient'
@@ -19,7 +20,7 @@ import {
   totalFoodSpendingCents,
   transactionSummary as foodTransactionSummary,
 } from './foodSpendingCalculation'
-import { saoPauloMonthRange } from './saoPauloCalendar'
+import { saoPauloDateString, saoPauloMonthRange } from './saoPauloCalendar'
 
 const log = createLogger('OrganizzeService')
 
@@ -35,7 +36,6 @@ export interface Transaction {
   notes?: string
   category_id: number
   amount_cents: number
-  kind?: 'income' | 'expense'
   [key: string]: unknown
 }
 
@@ -119,7 +119,8 @@ export async function getIncomeCategories(): Promise<Category[]> {
 }
 
 /**
- * Registra uma receita na categoria "Outras receitas" com o valor (em reais) informado.
+ * Registra uma receita na categoria "Outras receitas" com o valor (em reais) informado,
+ * diretamente no Organizze oficial (API REST), na data de hoje (São Paulo), já paga.
  */
 export async function createIncome(
   amountBrl: number,
@@ -131,13 +132,18 @@ export async function createIncome(
   if (!category) {
     throw new Error(`Categoria de receita "${INCOME_CATEGORY_NAME}" não encontrada no Organizze`)
   }
-  return createTransaction({
-    description,
-    notes: 'Criado pelo bot',
-    category_id: category.id,
-    amount_cents: Math.round(amountBrl * 100),
-    kind: 'income',
-  })
+  try {
+    return await createOfficialTransaction({
+      description,
+      notes: 'Criado pelo bot',
+      date: saoPauloDateString(),
+      category_id: category.id,
+      amount_cents: Math.abs(Math.round(amountBrl * 100)),
+      paid: true,
+    })
+  } catch (err) {
+    handleError(err)
+  }
 }
 
 export async function getInterest(): Promise<Interest> {
