@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { addMoneyToDailyBudget } from '../../../services/finance/DailyBudgetService'
+import { createIncome } from '../../../services/finance/OrganizzeService'
+import { createLogger } from '../../../shared/logger/Logger'
+import captureException from '../../../observability/Sentry'
 import { BaseCommand, DiscordMessage } from '../BaseCommand'
+
+const log = createLogger('AddBudgetCommand')
 
 const schema = z.tuple([
   z.string()
@@ -23,7 +28,15 @@ export class AddBudgetCommand extends BaseCommand<typeof schema> {
       await message.reply('Valor inválido.')
       return
     }
-    await message.reply(`Novo saldo: R$${balance.toFixed(2)}`)
+    let organizzeNote = ''
+    try {
+      await createIncome(value)
+    } catch (err) {
+      captureException(err)
+      log.error({ err, value }, 'Falha ao registrar receita no Organizze')
+      organizzeNote = '\n⚠️ Não foi possível registrar a receita no Organizze.'
+    }
+    await message.reply(`Novo saldo: R$${balance.toFixed(2)}${organizzeNote}`)
   }
 
   protected getUsage() { return '`$budget <valor>`' }
