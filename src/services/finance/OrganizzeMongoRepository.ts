@@ -6,6 +6,7 @@ type PersistableTransaction = {
   notes?: string
   category_id: number
   amount_cents: number
+  kind?: 'income' | 'expense'
 }
 
 type MonthlySummaryEntry = {
@@ -53,12 +54,13 @@ export async function insertOrganizzeTransaction(
   transaction: PersistableTransaction,
   now: Date = new Date(),
 ): Promise<{ id: unknown }> {
-  const { description, notes, category_id, amount_cents } = transaction
+  const { description, notes, category_id, amount_cents, kind } = transaction
   const result = await MongoConnection.getCollection(ORGANIZZE_TRANSACTIONS_COLLECTION).insertOne({
     description,
     notes: notes ?? null,
     category_id,
     amount_cents,
+    ...(kind ? { kind } : {}),
     date: saoPauloDateString(now),
     createdAt: now,
   })

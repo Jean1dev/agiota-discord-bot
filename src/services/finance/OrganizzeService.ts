@@ -35,6 +35,7 @@ export interface Transaction {
   notes?: string
   category_id: number
   amount_cents: number
+  kind?: 'income' | 'expense'
   [key: string]: unknown
 }
 
@@ -108,6 +109,35 @@ export async function createTransaction(transactionData: Transaction): Promise<u
 export async function getExpensesCategories(): Promise<Category[]> {
   const categories = await getCategories()
   return categories.filter(c => c.kind === 'expenses')
+}
+
+export const INCOME_CATEGORY_NAME = 'Outras receitas'
+
+export async function getIncomeCategories(): Promise<Category[]> {
+  const categories = await getCategories()
+  return categories.filter(c => c.kind === 'earnings')
+}
+
+/**
+ * Registra uma receita na categoria "Outras receitas" com o valor (em reais) informado.
+ */
+export async function createIncome(
+  amountBrl: number,
+  description = 'Adição ao orçamento',
+): Promise<unknown> {
+  const categories = await getIncomeCategories()
+  const normalize = (s: string) => s.trim().toLowerCase()
+  const category = categories.find(c => normalize(c.name) === normalize(INCOME_CATEGORY_NAME))
+  if (!category) {
+    throw new Error(`Categoria de receita "${INCOME_CATEGORY_NAME}" não encontrada no Organizze`)
+  }
+  return createTransaction({
+    description,
+    notes: 'Criado pelo bot',
+    category_id: category.id,
+    amount_cents: Math.round(amountBrl * 100),
+    kind: 'income',
+  })
 }
 
 export async function getInterest(): Promise<Interest> {

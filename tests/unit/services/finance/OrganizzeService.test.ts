@@ -1,6 +1,7 @@
 import axios, { type AxiosRequestConfig } from 'axios'
 import { env } from '../../../../src/config/env'
 import {
+  createIncome,
   createTransaction,
   getExpensesCategories,
   getFoodSpending,
@@ -131,6 +132,26 @@ describe('OrganizzeService', () => {
         amount_cents: 4500,
       }),
     )
+  })
+
+  it('createIncome grava receita em "Outras receitas" como income', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: [
+        { id: 5, name: 'Outros', kind: 'expenses' },
+        { id: 77, name: 'Outras receitas', kind: 'earnings' },
+      ],
+    })
+
+    await createIncome(120.5)
+
+    expect(memoryColl(ORGANIZZE_TRANSACTIONS_COLLECTION).docs[0]).toEqual(
+      expect.objectContaining({ category_id: 77, amount_cents: 12050, kind: 'income' }),
+    )
+  })
+
+  it('createIncome falha se a categoria nao existir', async () => {
+    mockedAxios.get.mockResolvedValueOnce({ data: [{ id: 5, name: 'Salário', kind: 'earnings' }] })
+    await expect(createIncome(10)).rejects.toThrow('Outras receitas')
   })
 
   it('calcula juros RecargaPay do mes atual via API oficial', async () => {
