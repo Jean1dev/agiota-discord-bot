@@ -7,7 +7,7 @@ import { migrateCollections } from '../subscription/SubscriptionService'
 const log = createLogger('CryptoDatabaseMaintenanceService')
 
 export const CRYPTO_DATABASE_NAME = 'crypto'
-export const CRYPTO_DATABASE_COLLECTION_WHITELIST = new Set(['releases', 'digest_preferences'])
+export const CRYPTO_DATABASE_COLLECTION_WHITELIST = new Set(['releases', 'digest_preferences', 'api_keys', 'api_key_usage'])
 
 type MongoDbStats = {
   dataSize?: number
