@@ -5,7 +5,7 @@ import { contextInstance } from '../../context'
 import captureException from '../../observability/Sentry'
 import { CAIXINHA_CHANNEL, LIXO_CHANNEL } from '../../discord/DiscordConstants'
 import { sendEmail } from '../email/EmailService'
-import { addSubcriptionByEvent, addProtestByEvent } from '../subscription/SubscriptionService'
+import { addSubcriptionByEvent, addProtestByEvent, renewSubscriptionByEvent } from '../subscription/SubscriptionService'
 import { forceArbitrage } from '../b3/CryptoArbitrageService'
 import { appEvents } from '../../shared/events/AppEvents'
 import { createLogger } from '../../shared/logger/Logger'
@@ -401,6 +401,9 @@ export function notificar(message: string): void {
                 break
             case 'SUBSCRIPTION':
                 addSubcriptionByEvent(jsonMessage.data)
+                break
+            case 'SUBSCRIPTION_RENEWAL':
+                renewSubscriptionByEvent(jsonMessage.data)
                 break
             case 'PROTEST':
                 addProtestByEvent(jsonMessage.data)
