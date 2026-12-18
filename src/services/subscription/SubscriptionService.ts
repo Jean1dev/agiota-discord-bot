@@ -82,8 +82,10 @@ export function sendEmailBoasVindas(email: string): void {
 
 export async function createSubscription(
     email: string,
-    fone: string | null
+    fone: string | null,
+    options: { sendWelcome?: boolean } = {}
 ): Promise<{ success: boolean; status: number }> {
+    const { sendWelcome = true } = options
     try {
         const token = await getKeycloakToken()
         const response = await createSubscriptionPlan(email, token)
@@ -94,9 +96,11 @@ export async function createSubscription(
             await notifySms(fone)
         }
 
-        setTimeout(() => {
-            sendEmailBoasVindas(email)
-        }, 1000 * 60 * 15)
+        if (sendWelcome) {
+            setTimeout(() => {
+                sendEmailBoasVindas(email)
+            }, 1000 * 60 * 15)
+        }
 
         return { success: true, status: response.status }
     } catch (error: any) {
@@ -108,22 +112,26 @@ export async function createSubscription(
     }
 }
 
+async function fetchPlans(token: string): Promise<any[]> {
+    const config = {
+        method: 'get',
+        url: 'https://o-auth-managment-server-6d5834301f7a.herokuapp.com/plano',
+        headers: {
+            'Authorization': `Bearer ${token}`
+        }
+    }
+
+    const response = await axios.request(config)
+    return Array.isArray(response.data) ? response.data : []
+}
+
 export async function getActiveSubscriptions(): Promise<{
     totalActive: number
     expiringSoon: Array<{ email: string; expiresAt: string; expiresIn: string }>
 }> {
     try {
         const token = await getKeycloakToken()
-        const config = {
-            method: 'get',
-            url: 'https://o-auth-managment-server-6d5834301f7a.herokuapp.com/plano',
-            headers: {
-                'Authorization': `Bearer ${token}`
-            }
-        }
-
-        const response = await axios.request(config)
-        const plans = response.data
+        const plans = await fetchPlans(token)
 
         const today = new Date()
         const sixDaysFromNow = new Date()
@@ -175,6 +183,86 @@ export async function addSubcriptionByEvent(event: any): Promise<void> {
         log.info({ message }, 'Arbitragem forçada após nova assinatura')
     })
     channel.send('Iniciando arbitragem após nova assinatura')
+}
+
+export const RENEWAL_WINDOW_DAYS = 3
+
+export function findLatestPlanByEmail(plans: any[], email: string): any | null {
+    const target = (email || '').trim().toLowerCase()
+    const matching = plans.filter(
+        (plan: any) => typeof plan?.email === 'string' && plan.email.trim().toLowerCase() === target,
+    )
+    if (matching.length === 0) return null
+
+    return matching.reduce((latest: any, plan: any) =>
+        new Date(plan.vigenteAte).getTime() > new Date(latest.vigenteAte).getTime() ? plan : latest,
+    )
+}
+
+/**
+ * Renova se o plano já expirou (hoje ou antes) ou vence nos próximos `windowDays` dias.
+ */
+export function shouldRenewPlan(
+    vigenteAte: string | Date,
+    today: Date = new Date(),
+    windowDays: number = RENEWAL_WINDOW_DAYS,
+): boolean {
+    const expiresAt = new Date(vigenteAte)
+    if (Number.isNaN(expiresAt.getTime())) return true
+
+    const limit = new Date(today)
+    limit.setDate(limit.getDate() + windowDays)
+    limit.setHours(23, 59, 59, 999)
+
+    return expiresAt.getTime() <= limit.getTime()
+}
+
+function sendToLixoChannel(message: string): void {
+    const channel: any = contextInstance().client.channels.cache.find(
+        (ch: any) => ch.name === LIXO_CHANNEL,
+    )
+    if (channel) channel.send(message)
+}
+
+function formatDate(value: string | Date): string {
+    const date = new Date(value)
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('pt-BR')
+}
+
+export async function renewSubscriptionByEvent(event: any): Promise<void> {
+    const { name, email, product, recurrenceNumber } = event || {}
+    const recorrencia = recurrenceNumber ?? '-'
+
+    try {
+        if (!email || email === '-') {
+            sendToLixoChannel(`⚠️ Recorrência ${recorrencia} de ${product} paga, mas o evento veio sem email — verificar manualmente`)
+            return
+        }
+
+        const token = await getKeycloakToken()
+        const plans = await fetchPlans(token)
+        const latestPlan = findLatestPlanByEmail(plans, email)
+
+        if (!latestPlan) {
+            log.warn({ email, recurrenceNumber }, 'Recorrência paga sem plano encontrado')
+            sendToLixoChannel(`⚠️ Recorrência ${recorrencia} de ${product} paga por ${name} (${email}), mas nenhum plano foi encontrado — verificar manualmente`)
+            return
+        }
+
+        if (!shouldRenewPlan(latestPlan.vigenteAte)) {
+            log.info({ email, vigenteAte: latestPlan.vigenteAte }, 'Recorrência paga com plano ainda vigente, renovação não necessária')
+            sendToLixoChannel(`ℹ️ Recorrência ${recorrencia} de ${product} paga por ${name} (${email}); plano ainda vigente até ${formatDate(latestPlan.vigenteAte)}, nada a fazer`)
+            return
+        }
+
+        await createSubscription(email, null, { sendWelcome: false })
+        log.info({ email, recurrenceNumber, vigenteAte: latestPlan.vigenteAte }, 'Assinatura renovada por recorrência')
+        sendToLixoChannel(`🔁 Assinatura renovada (recorrência ${recorrencia}) de ${product} para ${name} (${email}); plano anterior vencia em ${formatDate(latestPlan.vigenteAte)}`)
+    } catch (error: any) {
+        log.error({ err: error, email, recurrenceNumber }, 'Erro ao renovar assinatura por recorrência')
+        captureException(error)
+        sendToLixoChannel(`❌ Erro ao renovar assinatura (recorrência ${recorrencia}) de ${email}: ${error?.message ?? error}`)
+    }
 }
 
 function getCancellationEmailTemplate(name: string): string {
