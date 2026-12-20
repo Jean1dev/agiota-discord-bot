@@ -16,7 +16,7 @@ export function enviarMensagemParaMim(message: string): void {
 
 export function enviarMensagemHTML(message: string, chatID: string | number): void {
   if (!telegram) { log.warn('TELEGRAM_API_KEY não configurado'); return }
-  telegram.sendMessage(String(chatID), message, { parse_mode: 'HTML' })
+  telegram.sendMessage(String(chatID), message, { parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
     .catch(err => log.error({ err }, 'enviarMensagemHTML failed'))
 }
 
