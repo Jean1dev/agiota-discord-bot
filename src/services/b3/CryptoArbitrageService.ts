@@ -3,6 +3,19 @@ import { contextInstance } from '../../context'
 import { enviarAlertaParaUsuario } from '../../telegram/handlers/PublicHandler'
 import { sendEmail } from '../email/EmailService'
 import { createLogger } from '../../shared/logger/Logger'
+import {
+    type CicloPayload,
+    type EstatisticasHighYield,
+    type GroupMessage,
+    type RankingExchange,
+    formatCiclo,
+    formatOperacao,
+    formatResumoDiario,
+    formatTextoSimples,
+    formatWhale,
+    rotasRelevantes,
+} from './CryptoGroupMessages'
+import { RouteCooldown } from './RouteCooldown'
 
 const log = createLogger('CryptoArbitrageService')
 
@@ -80,8 +93,9 @@ function finishArbitrageQueue(): void {
     futureCrossingCounts().catch(error => {
         log.error({ err: error }, 'Erro ao executar crossing-counts apos arbitragem concluida')
     })
-    getMediaSpread()
-    getHighYieldStatistics()
+    enviarResumoDoDia({ incluirRanking: false }).catch(err => {
+        log.error({ err }, 'Erro ao enviar resumo após arbitragem')
+    })
 }
 
 async function executeSingleArbitrage(): Promise<void> {
@@ -130,63 +144,36 @@ export function forceArbitrage(
     }
 }
 
-export async function getHighYieldStatistics(): Promise<void> {
+export async function getHighYieldStatistics(): Promise<EstatisticasHighYield | null> {
     try {
         const response = await makeRequest('GET', '/v1/statistics/high-yield-report')
-        processStatisticsResponse(response.data)
+        const data = response.data
+        if (!data || !data.crypto_stats || !data.top_3_exchanges) {
+            log.warn({ data }, 'high-yield-report: dados inválidos ou nulos, ignorando')
+            return null
+        }
+        return data
     } catch (error: any) {
         log.error({ err: error }, 'Erro ao buscar high yield statistics')
+        return null
     }
 }
 
-function processStatisticsResponse(data: any): void {
-    if (!data || !data.crypto_stats || !data.top_3_exchanges) {
-        log.warn({ data }, 'processStatisticsResponse: dados inválidos ou nulos, ignorando')
-        return
-    }
-
-    const { crypto_stats, top_3_exchanges, total_operations, period } = data
-
-    let cryptoMessage = `📊 *Estatísticas por Crypto (${period})*\n\n`
-    crypto_stats.forEach((stat: any) => {
-        cryptoMessage +=
-            `*${stat.ticker}*\n` +
-            `Oportunidades: ${stat.count}\n` +
-            `Spread médio: ${stat.average_spread.toFixed(2)}%\n\n`
-    })
-    enviarMensagemTelegram(cryptoMessage)
-
-    let exchangesMessage = `🏆 *Top 3 Exchanges (${period})*\n\n`
-    top_3_exchanges.forEach((exchange: any, index: number) => {
-        exchangesMessage +=
-            `${index + 1}. *${exchange.exchange_name}*\n` +
-            `Oportunidades: ${exchange.count}\n\n`
-    })
-    enviarMensagemTelegram(exchangesMessage)
-
-    const summaryMessage =
-        `📈 *Resumo Geral (${period})*\n\n` +
-        `Total de operações: *${total_operations}*\n` +
-        `Criptos analisadas: *${crypto_stats.length}*\n` +
-        `Exchanges ativas: *${top_3_exchanges.length}*`
-    enviarMensagemTelegram(summaryMessage)
-}
-
-export async function getMediaSpread(): Promise<void> {
+export async function getMediaSpread(): Promise<number | null> {
     try {
         const response = await makeRequest('GET', '/v1/statistics/avarage-spread')
-        enviarMensagemTelegram(
-            `A média do spread é de ${response.data.average_spread.toFixed(2)}%`
-        )
+        const media = response.data?.average_spread
+        return typeof media === 'number' ? media : null
     } catch (error: any) {
         log.error({ err: error }, 'Erro ao buscar media spread')
+        return null
     }
 }
 
-export async function getRankingExchanges(): Promise<any> {
+export async function getRankingExchanges(): Promise<RankingExchange[] | null> {
     try {
         const response = await makeRequest('GET', '/v1/statistics/ranking')
-        return response.data
+        return Array.isArray(response.data) ? response.data : null
     } catch (error: any) {
         log.error({ err: error }, 'Erro ao buscar ranking exchanges')
         return null
@@ -202,53 +189,25 @@ export async function gerarRankingExchanges(): Promise<void> {
     }
 }
 
-function formatSpotMessage(spot: any): string {
-    return (
-        `*SPOT x SPOT*\n` +
-        `*${spot.ticker}*\n\n` +
-        `*${spot.best_buy_exchange_name} ➡️ ${spot.best_sell_exchange_name}*\n\n` +
-        `Networks: *${spot.common_networks.join(', ')}*\n` +
-        `Lucro potencial: *${spot.profit_percent_ask_bid}%*`
-    )
-}
-
-function formatFutureMessage(future: any): string {
-    return (
-        `*SPOT x FUTURE*\n` +
-        `*${future.ticker}*\n\n` +
-        `*${future.exchange}*\n\n` +
-        `Strategy: *${future.strategy}*`
-    )
-}
-
-function formatTopCryptoMessage(topCrypto: any): string {
-    return (
-        `*TOP CRYPTO*\n` +
-        `*${topCrypto.crypto}*\n\n` +
-        `*${topCrypto.buy_exchange_name} ➡️ ${topCrypto.sell_exchange_name}*\n\n` +
-        `Preço: *${topCrypto.buy_price} ➡️ ${topCrypto.sell_price}*\n` +
-        `Lucro potencial: *${topCrypto.profit_percent}%*`
-    )
-}
-
-function processArbitrageData(data: any): string {
-    const { type, operation, future_operation, top_crypto_operation } = data
-
-    switch (type) {
-        case 'future':
-            return formatFutureMessage(future_operation)
-        case 'top_crypto':
-            return formatTopCryptoMessage(top_crypto_operation)
-        default:
-            return formatSpotMessage(operation)
+/** Busca estatísticas, média e (opcionalmente) ranking e envia um único resumo ao grupo. */
+export async function enviarResumoDoDia(opts: { incluirRanking: boolean }): Promise<void> {
+    const [stats, mediaSpread, ranking] = await Promise.all([
+        getHighYieldStatistics(),
+        getMediaSpread(),
+        opts.incluirRanking ? getRankingExchanges() : Promise.resolve(null),
+    ])
+    const message = formatResumoDiario({ stats, mediaSpread, ranking })
+    if (!message) {
+        log.warn('Resumo do dia sem dados, nada enviado')
+        return
     }
+    enviarMensagemAvisoCrypto(message)
 }
 
 async function consultar(id: string): Promise<void> {
     try {
         const response = await makeRequest('GET', `/v1/arbitrage/${id}`, null, { timeout: 2000 })
-        const message = processArbitrageData(response.data)
-        enviarMensagemAvisoCrypto(message)
+        enviarMensagemAvisoCrypto(formatOperacao(response.data))
     } catch (error: any) {
         if (error.code === 'ECONNABORTED') {
             log.warn({ id }, 'A requisição foi abortada por exceder o tempo limite')
@@ -276,29 +235,59 @@ function enviarMensagemTelegram(message: string): void {
     ctx.emitEvent('enviar-mensagem-telegram', { message, chatId: GROUP_ID })
 }
 
-export function enviarMensagemAvisoCrypto(message: string): void {
-    enviarMensagemDiscord(message)
-    enviarMensagemTelegram(message)
+export function enviarMensagemAvisoCrypto(message: GroupMessage | null): void {
+    if (!message) return
+    enviarMensagemDiscord(message.discordMd)
+    enviarMensagemTelegram(message.telegramHtml)
+}
+
+// Um ciclo do crypto-core chega a cada ~19s; o cooldown impede a mesma rota de repetir.
+const cooldownRotas = new RouteCooldown()
+// Enquanto o crypto-core publica OPORTUNIDADES_CICLO, o NOVA_ARBITRAGEM do mesmo ciclo é redundante.
+const JANELA_CICLO_MS = 10 * 60 * 1000
+let ultimoCicloRecebidoEm = 0
+
+export function processarCiclo(payload: CicloPayload | null | undefined, now = Date.now()): GroupMessage | null {
+    ultimoCicloRecebidoEm = now
+    const novas = cooldownRotas.filtrar(rotasRelevantes(payload?.oportunidades), now)
+    const message = formatCiclo(novas, payload?.criado_em)
+    if (!message) return null
+    cooldownRotas.registrar(novas.slice(0, 3), now)
+    return message
+}
+
+function parseConteudo(message: any, routingKey: string): any {
+    try {
+        return JSON.parse(message.content.toString())
+    } catch (err) {
+        log.error({ err, routingKey }, 'Mensagem AMQP com JSON inválido, ignorada')
+        return null
+    }
 }
 
 export function processAMQPMessage(message: any, routingKey: string): void {
-    const jsonContent = JSON.parse(message.content.toString())
+    const jsonContent = parseConteudo(message, routingKey)
+    if (!jsonContent) return
 
     switch (routingKey) {
+        case 'OPORTUNIDADES_CICLO':
+            enviarMensagemAvisoCrypto(processarCiclo(jsonContent))
+            break
         case 'NOVA_ARBITRAGEM':
+            if (Date.now() - ultimoCicloRecebidoEm < JANELA_CICLO_MS) break
             consultar(jsonContent?.id)
             break
         case 'WHALE_ALERT':
-            enviarMensagemAvisoCrypto(jsonContent?.alert)
+            enviarMensagemAvisoCrypto(formatWhale(jsonContent?.alert))
             break
         case 'SIMPLE_MESSAGE':
-            enviarMensagemAvisoCrypto(jsonContent?.message)
+            enviarMensagemAvisoCrypto(formatTextoSimples(jsonContent?.message))
             break
         case 'ALERT_TELEGRAM_PRIVATE_USER':
             enviarAlertaParaUsuario(jsonContent?.content)
             break
         case 'ALERT_EMAIL_PRIVATE_USER': {
-            const { email, message: emailMessage } = jsonContent?.content
+            const { email, message: emailMessage } = jsonContent?.content ?? {}
             sendEmail({
                 to: email,
                 subject: 'Alerta de arbitragem',
@@ -312,32 +301,12 @@ export function processAMQPMessage(message: any, routingKey: string): void {
     }
 }
 
-function evidenciarRankingExchanges(exchangesRanking: any[]): void {
-    const evidenciaCompra = exchangesRanking
-        .filter(ex => ex.type === 'buy')
-        .map(ex => `${ex.exchange_name} - Quantidade de oportunidades ${ex.count}`)
-        .join('\n')
-
-    const evidenciaVenda = exchangesRanking
-        .filter(ex => ex.type === 'sell')
-        .map(ex => `${ex.exchange_name} - Quantidade de oportunidades ${ex.count}`)
-        .join('\n')
-
-    enviarMensagemAvisoCrypto(`Ranking de exchanges para compra:\n${evidenciaCompra}\n`)
-    enviarMensagemAvisoCrypto(`Ranking de exchanges para venda:\n${evidenciaVenda}\n`)
-}
-
 export function rotinaDiariaCrypto(): void {
     gerarRankingExchanges()
-    getMediaSpread()
-
-    setTimeout(async () => {
-        getRankingExchanges().then((data: any) => {
-            if (!data) {
-                log.warn('rotinaDiariaCrypto: ranking exchanges retornou nulo, ignorando')
-                return
-            }
-            evidenciarRankingExchanges(data)
+    // O ranking é gerado de forma assíncrona no crypto-core; espera antes de ler.
+    setTimeout(() => {
+        enviarResumoDoDia({ incluirRanking: true }).catch(err => {
+            log.error({ err }, 'Erro ao enviar resumo do dia')
         })
     }, 15000)
 }
