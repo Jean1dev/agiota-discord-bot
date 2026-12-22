@@ -1,7 +1,6 @@
 import {
   escapeHtml,
   formatCiclo,
-  formatOperacao,
   formatPercent,
   formatResumoDiario,
   formatWhale,
@@ -56,24 +55,6 @@ describe('CryptoGroupMessages', () => {
   it('escapa nomes vindos do payload', () => {
     const msg = formatCiclo([rota({ compra: '<x>&' })])!
     expect(msg.telegramHtml).toContain('&lt;x&gt;&amp;')
-  })
-
-  it('usa spread líquido e status na operação legada de top crypto', () => {
-    const msg = formatOperacao({
-      type: 'top_crypto',
-      top_crypto_operation: {
-        crypto: 'BTC', quote: 'BRL', buy_exchange_name: 'Foxbit', sell_exchange_name: 'Binance',
-        profit_percent: 3, netSpread: 0.8, executable: false, infeasibleReason: 'saque suspenso',
-      },
-    })!
-    expect(msg.telegramHtml).toBe('🟢 <b>BTC/BRL</b> Foxbit → Binance · <b>+0,80%</b> líquido\n⚠️ Não executável: saque suspenso')
-  })
-
-  it('cai no spread bruto quando a operação spot não tem líquido', () => {
-    const msg = formatOperacao({
-      operation: { ticker: 'ETH', best_buy_exchange_name: 'Bybit', best_sell_exchange_name: 'Gate', profit_percent_ask_bid: 1.5 },
-    })!
-    expect(msg.telegramHtml).toBe('🟢 <b>ETH</b> Bybit → Gate · <b>+1,50%</b> líquido')
   })
 
   it('escapa o texto do whale alert e ignora texto vazio', () => {

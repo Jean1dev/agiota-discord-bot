@@ -9,7 +9,6 @@ import {
     type GroupMessage,
     type RankingExchange,
     formatCiclo,
-    formatOperacao,
     formatResumoDiario,
     formatTextoSimples,
     formatWhale,
@@ -204,19 +203,6 @@ export async function enviarResumoDoDia(opts: { incluirRanking: boolean }): Prom
     enviarMensagemAvisoCrypto(message)
 }
 
-async function consultar(id: string): Promise<void> {
-    try {
-        const response = await makeRequest('GET', `/v1/arbitrage/${id}`, null, { timeout: 2000 })
-        enviarMensagemAvisoCrypto(formatOperacao(response.data))
-    } catch (error: any) {
-        if (error.code === 'ECONNABORTED') {
-            log.warn({ id }, 'A requisição foi abortada por exceder o tempo limite')
-        } else {
-            log.error({ err: error, id }, 'Erro ao consultar arbitragem')
-        }
-    }
-}
-
 function enviarMensagemDiscord(message: string): void {
     const ctx = contextInstance()
     if (!ctx) {
@@ -243,12 +229,8 @@ export function enviarMensagemAvisoCrypto(message: GroupMessage | null): void {
 
 // Um ciclo do crypto-core chega a cada ~19s; o cooldown impede a mesma rota de repetir.
 const cooldownRotas = new RouteCooldown()
-// Enquanto o crypto-core publica OPORTUNIDADES_CICLO, o NOVA_ARBITRAGEM do mesmo ciclo é redundante.
-const JANELA_CICLO_MS = 10 * 60 * 1000
-let ultimoCicloRecebidoEm = 0
 
 export function processarCiclo(payload: CicloPayload | null | undefined, now = Date.now()): GroupMessage | null {
-    ultimoCicloRecebidoEm = now
     const novas = cooldownRotas.filtrar(rotasRelevantes(payload?.oportunidades), now)
     const message = formatCiclo(novas, payload?.criado_em)
     if (!message) return null
@@ -272,10 +254,6 @@ export function processAMQPMessage(message: any, routingKey: string): void {
     switch (routingKey) {
         case 'OPORTUNIDADES_CICLO':
             enviarMensagemAvisoCrypto(processarCiclo(jsonContent))
-            break
-        case 'NOVA_ARBITRAGEM':
-            if (Date.now() - ultimoCicloRecebidoEm < JANELA_CICLO_MS) break
-            consultar(jsonContent?.id)
             break
         case 'WHALE_ALERT':
             enviarMensagemAvisoCrypto(formatWhale(jsonContent?.alert))

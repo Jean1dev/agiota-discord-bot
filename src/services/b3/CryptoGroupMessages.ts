@@ -95,56 +95,6 @@ export function formatCiclo(rotas: OportunidadeCiclo[], criadoEm?: string): Grou
   return { telegramHtml: html.join('\n'), discordMd: md.join('\n') }
 }
 
-function linhaOperacao(
-  tipo: string,
-  nome: string,
-  rota: string,
-  pct: number | null,
-  status: string | null,
-): GroupMessage {
-  const pctTxt = pct === null ? '' : ` · <b>${formatPercent(pct)}</b> líquido`
-  const pctMd = pct === null ? '' : ` · **${formatPercent(pct)}** líquido`
-  const statusLinha = status ? `\n${status}` : ''
-  return {
-    telegramHtml: `${tipo} <b>${escapeHtml(nome)}</b> ${escapeHtml(rota)}${pctTxt}${statusLinha}`,
-    discordMd: `${tipo} **${escapeMd(nome)}** ${escapeMd(rota)}${pctMd}${statusLinha}`,
-  }
-}
-
-function numeroOuNull(...values: unknown[]): number | null {
-  for (const v of values) {
-    if (typeof v === 'number' && Number.isFinite(v)) return v
-  }
-  return null
-}
-
-function statusExecutavel(op: { executable?: boolean; infeasibleReason?: string }): string | null {
-  if (op.executable === undefined) return null
-  if (op.executable) return '✅ Executável agora'
-  return op.infeasibleReason ? `⚠️ Não executável: ${escapeHtml(op.infeasibleReason)}` : '⚠️ Não executável agora'
-}
-
-/** Formato curto para uma operação de GET /v1/arbitrage/:id (caminho legado NOVA_ARBITRAGEM). */
-export function formatOperacao(data: any): GroupMessage | null {
-  if (!data) return null
-  const { type, operation, future_operation: future, top_crypto_operation: top } = data
-
-  if (type === 'future' && future) {
-    const pct = numeroOuNull(future.spreadPercentage)
-    return linhaOperacao('📊 Spot x Futuro', future.ticker, `em ${future.exchange} (${future.strategy ?? 'estratégia n/d'})`, pct, null)
-  }
-  if (type === 'top_crypto' && top) {
-    const nome = top.quote ? `${top.crypto}/${top.quote}` : top.crypto
-    const pct = numeroOuNull(top.netSpread, top.profit_percent)
-    return linhaOperacao('🟢', nome, `${top.buy_exchange_name} → ${top.sell_exchange_name}`, pct, statusExecutavel(top))
-  }
-  if (operation) {
-    const pct = numeroOuNull(operation.netSpread, operation.profit_percent_ask_bid)
-    return linhaOperacao('🟢', operation.ticker, `${operation.best_buy_exchange_name} → ${operation.best_sell_exchange_name}`, pct, statusExecutavel(operation))
-  }
-  return null
-}
-
 export function formatWhale(text: unknown): GroupMessage | null {
   const t = String(text ?? '').trim()
   if (!t) return null
