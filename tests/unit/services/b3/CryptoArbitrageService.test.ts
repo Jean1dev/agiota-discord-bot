@@ -38,9 +38,10 @@ describe('processAMQPMessage (grupo público)', () => {
     expect(mockEmitEvent).not.toHaveBeenCalled()
   })
 
-  it('ignora NOVA_ARBITRAGEM enquanto os ciclos consolidados estão chegando', () => {
+  it('não consulta a API para routing keys desconhecidas, como o antigo NOVA_ARBITRAGEM', () => {
     processAMQPMessage(amqpMsg({ id: 'abc' }), 'NOVA_ARBITRAGEM')
     expect(axios).not.toHaveBeenCalled()
+    expect(mockEmitEvent).not.toHaveBeenCalled()
   })
 
   it('não quebra com JSON inválido', () => {
