@@ -169,20 +169,34 @@ export async function getActiveSubscriptions(): Promise<{
     }
 }
 
+/**
+ * Primeiro acesso ao clube. O plano normalmente já foi criado na primeira cobrança
+ * (ver renewSubscriptionByEvent), então só cria se não houver um plano vigente.
+ */
 export async function addSubcriptionByEvent(event: any): Promise<void> {
-    const { name, email, product, status } = event
+    const { name, email, product, status } = event || {}
 
-    await createSubscription(email, null)
-    const channel: any = contextInstance().client.channels.cache.find(
-        (ch: any) => ch.name === LIXO_CHANNEL,
-    )
-    if (!channel) return
-    channel.send(`Novo plano de assinatura: ${product} - ${status} - ${name} - ${email}`)
+    try {
+        const token = await getKeycloakToken()
+        const latestPlan = findLatestPlanByEmail(await fetchPlans(token), email)
 
-    forceArbitrage(155, (message: string) => {
-        log.info({ message }, 'Arbitragem forçada após nova assinatura')
-    })
-    channel.send('Iniciando arbitragem após nova assinatura')
+        if (latestPlan && !shouldRenewPlan(latestPlan.vigenteAte)) {
+            log.info({ email, vigenteAte: latestPlan.vigenteAte }, 'Primeiro acesso com plano já vigente, criação não necessária')
+            sendToLixoChannel(`ℹ️ Primeiro acesso de ${name} (${email}) a ${product}; plano já vigente até ${formatDate(latestPlan.vigenteAte)}`)
+        } else {
+            await createSubscription(email, null)
+            sendToLixoChannel(`Novo plano de assinatura: ${product} - ${status} - ${name} - ${email}`)
+        }
+
+        forceArbitrage(155, (message: string) => {
+            log.info({ message }, 'Arbitragem forçada após nova assinatura')
+        })
+        sendToLixoChannel('Iniciando arbitragem após nova assinatura')
+    } catch (error: any) {
+        log.error({ err: error, email }, 'Erro ao criar assinatura no primeiro acesso')
+        captureException(error)
+        sendToLixoChannel(`❌ Erro ao criar assinatura de ${email}: ${error?.message ?? error}`)
+    }
 }
 
 export const RENEWAL_WINDOW_DAYS = 3
@@ -229,9 +243,14 @@ function formatDate(value: string | Date): string {
     return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('pt-BR')
 }
 
+/**
+ * Cobrança paga na Hotmart. A recorrência 1 é uma assinatura nova (ou refeita após
+ * cancelamento) e ativa o plano mesmo que o email ainda não tenha nenhum.
+ */
 export async function renewSubscriptionByEvent(event: any): Promise<void> {
     const { name, email, product, recurrenceNumber } = event || {}
     const recorrencia = recurrenceNumber ?? '-'
+    const isFirstCharge = Number(recurrenceNumber) === 1
 
     try {
         if (!email || email === '-') {
@@ -242,6 +261,13 @@ export async function renewSubscriptionByEvent(event: any): Promise<void> {
         const token = await getKeycloakToken()
         const plans = await fetchPlans(token)
         const latestPlan = findLatestPlanByEmail(plans, email)
+
+        if (!latestPlan && isFirstCharge) {
+            await createSubscription(email, null)
+            log.info({ email, recurrenceNumber }, 'Assinatura ativada na primeira cobrança')
+            sendToLixoChannel(`✅ Assinatura ativada na primeira cobrança de ${product} para ${name} (${email})`)
+            return
+        }
 
         if (!latestPlan) {
             log.warn({ email, recurrenceNumber }, 'Recorrência paga sem plano encontrado')

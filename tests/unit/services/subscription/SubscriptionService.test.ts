@@ -45,7 +45,9 @@ import {
   shouldRenewPlan,
   findLatestPlanByEmail,
   renewSubscriptionByEvent,
+  addSubcriptionByEvent,
 } from '../../../../src/services/subscription/SubscriptionService'
+import { forceArbitrage } from '../../../../src/services/b3/CryptoArbitrageService'
 
 const daysFrom = (base: Date, days: number): string => {
   const d = new Date(base)
@@ -147,10 +149,88 @@ describe('renewSubscriptionByEvent', () => {
     expect(mockChannelSend).toHaveBeenCalledWith(expect.stringContaining('nenhum plano foi encontrado'))
   })
 
+  it('ativa o plano com boas-vindas na primeira cobrança sem plano', async () => {
+    mockPlans([])
+
+    await renewSubscriptionByEvent({ ...event, recurrenceNumber: 1 })
+
+    expect(createCalls()).toHaveLength(1)
+    expect(mockChannelSend).toHaveBeenCalledWith(expect.stringContaining('ativada na primeira cobrança'))
+    jest.runAllTimers()
+    expect(mockSendEmail).toHaveBeenCalledTimes(2) // confirmação + boas-vindas
+  })
+
+  it('reativa o plano vencido quando o cliente assina de novo (recorrência 1)', async () => {
+    mockPlans([{ email: 'cliente@x.com', vigenteAte: daysFrom(new Date(), -60) }])
+
+    await renewSubscriptionByEvent({ ...event, recurrenceNumber: 1 })
+
+    expect(createCalls()).toHaveLength(1)
+  })
+
+  it('não duplica o plano na primeira cobrança com plano vigente', async () => {
+    mockPlans([{ email: 'cliente@x.com', vigenteAte: daysFrom(new Date(), 30) }])
+
+    await renewSubscriptionByEvent({ ...event, recurrenceNumber: 1 })
+
+    expect(createCalls()).toHaveLength(0)
+  })
+
   it('captura erro e avisa no canal', async () => {
     mockGetKeycloakToken.mockRejectedValue(new Error('keycloak fora'))
 
     await renewSubscriptionByEvent(event)
+
+    expect(mockCaptureException).toHaveBeenCalled()
+    expect(mockChannelSend).toHaveBeenCalledWith(expect.stringContaining('keycloak fora'))
+  })
+})
+
+describe('addSubcriptionByEvent', () => {
+  const event = { name: 'Cliente', email: 'cliente@x.com', product: 'Arbitragem', status: 'ACTIVE' }
+  const createCalls = () => mockAxiosRequest.mock.calls.filter(([c]) => c.method === 'post')
+  const mockPlans = (plans: any[]) => {
+    mockAxiosRequest.mockImplementation(async (config: any) =>
+      config.method === 'get' ? { data: plans } : { status: 201 },
+    )
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.useFakeTimers()
+    mockGetKeycloakToken.mockResolvedValue('token')
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  it.each([
+    ['sem plano', []],
+    ['com plano vencido', [{ email: 'cliente@x.com', vigenteAte: daysFrom(new Date(), -5) }]],
+  ])('cria o plano no primeiro acesso %s', async (_label, plans) => {
+    mockPlans(plans)
+
+    await addSubcriptionByEvent(event)
+
+    expect(createCalls()).toHaveLength(1)
+    expect(forceArbitrage).toHaveBeenCalledTimes(1)
+  })
+
+  it('não cria outro plano se já houver um vigente, mas ainda força a arbitragem', async () => {
+    mockPlans([{ email: 'cliente@x.com', vigenteAte: daysFrom(new Date(), 30) }])
+
+    await addSubcriptionByEvent(event)
+
+    expect(createCalls()).toHaveLength(0)
+    expect(mockChannelSend).toHaveBeenCalledWith(expect.stringContaining('plano já vigente'))
+    expect(forceArbitrage).toHaveBeenCalledTimes(1)
+  })
+
+  it('captura erro e avisa no canal', async () => {
+    mockGetKeycloakToken.mockRejectedValue(new Error('keycloak fora'))
+
+    await addSubcriptionByEvent(event)
 
     expect(mockCaptureException).toHaveBeenCalled()
     expect(mockChannelSend).toHaveBeenCalledWith(expect.stringContaining('keycloak fora'))
