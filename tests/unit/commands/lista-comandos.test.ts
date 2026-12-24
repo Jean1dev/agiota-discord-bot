@@ -38,6 +38,7 @@ describe('lista-comandos', () => {
       dbCleanHandler: handler,
       meconecteiHandler: handler,
       updateMonthlySpendingHandler: handler,
+      syncHandler: handler,
     }))
     jest.doMock('../../../src/discord/commands/subscriptions', () => ({
       assinaturasHandler: handler,
@@ -78,6 +79,8 @@ describe('lista-comandos', () => {
     expect(commandNames).toContain('atualizar-gastos')
     expect(commandNames).not.toContain('atualizar-juros')
     expect(commandNames).not.toContain('food-spending')
+
+    expect(comandos.find(c => c.comando === 'sync')).toMatchObject({ handler, needArgs: false })
 
     const unifiedCommand = comandos.find(c => c.comando === 'atualizar-gastos')
     expect(unifiedCommand?.needArgs).toBe(false)

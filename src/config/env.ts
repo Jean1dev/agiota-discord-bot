@@ -5,6 +5,7 @@ const log = createLogger('env')
 
 const DEFAULT_COMMUNICATION_SERVER_URL =
   'https://communication-service-4f4f57e0a956.herokuapp.com'
+const DEFAULT_MINHAS_FINANCAS_API_URL = 'https://minhas-financas-rose-eight.vercel.app'
 const DEFAULT_CRYPTO_DB_STORAGE_LIMIT_BYTES = 512 * 1024 * 1024
 
 /**
@@ -103,6 +104,16 @@ const envSchema = z.object({
       const trimmed = v?.trim()
       return trimmed ? trimmed : undefined
     }),
+
+  /** URL e token da API do minhas-finanças, usados pelo comando `sync`. */
+  MINHAS_FINANCAS_API_URL: z
+    .string()
+    .optional()
+    .transform(v => (v?.trim() || DEFAULT_MINHAS_FINANCAS_API_URL).replace(/\/+$/, '')),
+  MINHAS_FINANCAS_API_TOKEN: z
+    .string()
+    .optional()
+    .transform(v => v?.trim() || undefined),
 
   // ── Comunicação ────────────────────────────────────────────────────────
   TELEGRAM_API_KEY: z.string().optional(),
