@@ -17,6 +17,8 @@ export interface OfficialCategory {
   id: number
   name: string
   kind: string
+  /** Hexadecimal sem "#". */
+  color?: string
   [key: string]: unknown
 }
 
@@ -26,6 +28,10 @@ export interface OfficialTransaction {
   date: string
   amount_cents: number
   category_id: number
+  /** Preenchido nas duas pontas de uma transferência entre contas (grafia da própria API). */
+  oposite_transaction_id?: number | null
+  /** Preenchido no pagamento de uma fatura de cartão. */
+  paid_credit_card_id?: number | null
   [key: string]: unknown
 }
 
