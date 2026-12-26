@@ -1,5 +1,5 @@
 import { ChatPromptTemplate } from '@langchain/core/prompts'
-import { StructuredOutputParser } from 'langchain/output_parsers'
+import { StructuredOutputParser } from '@langchain/core/output_parsers'
 import { z } from 'zod'
 import { EmbedBuilder, ButtonBuilder, ActionRowBuilder, ButtonStyle } from 'discord.js'
 import { contextInstance } from '../../context'
