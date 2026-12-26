@@ -35,6 +35,6 @@ npm install
 ## Features
   * Agiotagem: registra e faz cobranças, enviando mensagens por email e por chat
   * B3: registra e exibe cotações de ações, fundos imobiliarios e ETF's registrados na B3
-  * IA: Integração com a inteligencia artifical da IBM Watson
+  * IA: responde mensagens no chat usando o LLM configurado no LiteLLM
   * Jogo do bixo: jogo do bixo completo, estatisticas do jogo
   * Gravação: grava audios e envia para o google drive

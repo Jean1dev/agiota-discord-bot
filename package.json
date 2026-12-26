@@ -34,7 +34,6 @@
     "ffmpeg-static": "^4.4.0",
     "fluent-ffmpeg": "^2.1.2",
     "googleapis": "^173.0.0",
-    "ibm-watson": "^8.0.0",
     "langchain": "^0.3.27",
     "libsodium-wrappers": "^0.7.11",
     "mongodb": "^7.10.1",

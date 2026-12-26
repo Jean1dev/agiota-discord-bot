@@ -45,10 +45,6 @@ const envSchema = z.object({
   LITELLM_API_KEY: z.string().optional(),
   LITELLM_MASTER_KEY: z.string().optional(),
 
-  // ── IBM Watson ─────────────────────────────────────────────────────────
-  ASSISTANT_ID: z.string().optional(),
-  ASSISTANT_IAM_APIKEY: z.string().optional(),
-
   // ── Google ─────────────────────────────────────────────────────────────
   GOOGLE_CLIENT_ID: z.string().min(1).optional(),
   GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
