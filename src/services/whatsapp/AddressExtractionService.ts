@@ -1,4 +1,4 @@
-import { StructuredOutputParser } from 'langchain/output_parsers'
+import { StructuredOutputParser } from '@langchain/core/output_parsers'
 import { ChatPromptTemplate } from '@langchain/core/prompts'
 import { z } from 'zod'
 import { createLogger } from '../../shared/logger/Logger'
